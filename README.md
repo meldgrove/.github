@@ -277,3 +277,8 @@ other image.
 
 Projects pin the workflows by commit SHA, so a change here reaches a project
 only with such an update.
+
+## License
+
+Licensed under the [GNU Affero General Public License, version 3 only](LICENSE)
+(`AGPL-3.0-only`).
