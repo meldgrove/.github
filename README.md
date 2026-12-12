@@ -133,19 +133,20 @@ notes), the label `breaking`, a Dockerfile whose runtime stage takes
 
 ### Previews
 
-A preview publishes each commit on `main` once CI passed for it, for
-installations on the Preview channel of the
-[Meldgrove Updater](https://github.com/meldgrove/updater). Its version is the
-next patch after the newest release that the commit contains, plus the
-number of commits since that release: `0.2.1-preview.3` is three commits
-past 0.2.0, and sorts before 0.2.1 and 0.3.0. The image gets that tag and
-`preview`, which moves only to newer previews. A preview creates no git tag
-and no GitHub Release, leaves `stable` alone, and uploads no source maps.
-A released commit, or one published already, publishes nothing.
+The `preview: true` input publishes a development image of the newest
+commit on `main` that passed push CI. Use this build for a one-time manual
+installation. The version is the next patch after the newest release in
+the commit’s history, with the number of commits since that release.
+For example, `0.2.1-main.3` is three commits past 0.2.0.
 
-A preview publishes the newest commit on `main` that passed CI, so a run
-that ends late or replaces a pending one never leaves the newest commit
-out. Callers run one preview at a time (`concurrency` on the job below).
+Each image gets only its version tag. The old `preview` tag stays frozen.
+Older updaters that automatically install `-preview.N` builds ignore the
+new suffix. Pin existing installations and disable any external deploy hook
+that follows development builds before switching callers.
+
+A development build creates no git tag or GitHub Release, leaves `stable`
+alone and uploads no source maps. Released commits and existing image tags
+are skipped. Run one build at a time using job concurrency as shown below.
 
 `.github/workflows/preview.yml` of a repository, with the same values as its
 release caller (`name` in `workflows:` is the `name:` of its CI workflow):
