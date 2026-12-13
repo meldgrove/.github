@@ -134,10 +134,18 @@ notes), the label `breaking`, a Dockerfile whose runtime stage takes
 ### Previews
 
 The `preview: true` input publishes a development image of the newest
-commit on `main` that passed push CI. Use this build for a one-time manual
-installation. The version is the next patch after the newest release in
+commit on `main` that passed push CI. Use this build for a one-time install
+or the opt-in main channel. The version is the next patch after the newest release in
 the commit’s history, with the number of commits since that release.
 For example, `0.2.1-main.3` is three commits past 0.2.0.
+
+A patch number alone cannot show whether a development build needs
+operator action. The signed image index records the newest merge on
+main labelled `breaking` since the previous final release in
+`io.meldgrove.upgrade-base`, or `none` if there is no such merge.
+The updater requires that merge in the installed history before an
+automatic main install. Older builds without the annotation remain
+available for manual review.
 
 Each image gets only its version tag. The old `preview` tag stays frozen.
 Older updaters that automatically install `-preview.N` builds ignore the

@@ -43,7 +43,7 @@ on:
         type: boolean
         default: false
       preview:
-        description: "Publish a CI-tested main commit as X.Y.Z-main.N for manual installation"
+        description: "Publish a CI-tested main commit as X.Y.Z-main.N"
         type: boolean
         default: false
       revision:
@@ -135,6 +135,7 @@ jobs:
       tags: ${{ steps.version.outputs.tags }}
       ref: ${{ steps.version.outputs.ref }}
       revision: ${{ steps.version.outputs.revision }}
+      upgrade_base: ${{ steps.version.outputs.upgrade_base }}
       publish: ${{ steps.version.outputs.publish }}
     steps:
       - name: Require main
@@ -237,6 +238,16 @@ jobs:
               fail "Could not check $IMAGE:$version. Re-run the job."
             fi
 
+            # A development version always looks like the next patch, even
+            # when a merged change needs manual steps. Sign the latest such
+            # merge on main so the updater can check the installed history.
+            git rev-list --first-parent "${previous:+$previous..}$REVISION" > "$RUNNER_TEMP/history"
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&per_page=100" \
+              --jq '.[] | select(.merged_at and any(.labels[]; .name == "breaking")) | .merge_commit_sha' \
+              > "$RUNNER_TEMP/breaking"
+            upgrade_base=$(awk 'FILENAME == ARGV[1] { changes[$1] = 1; next }
+              $1 in changes { print $1; exit }' "$RUNNER_TEMP/breaking" "$RUNNER_TEMP/history")
+
             publish=true
             if [ "$DRY_RUN" = true ]; then publish=false; fi
             {
@@ -254,6 +265,7 @@ jobs:
               echo "tags=$IMAGE:$version"
               echo "ref=$REVISION"
               echo "revision=$REVISION"
+              echo "upgrade_base=${upgrade_base:-none}"
               echo "publish=$publish"
               echo "preview=true"
             } >> "$GITHUB_OUTPUT"
@@ -497,6 +509,7 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG: ${{ needs.prepare.outputs.tag }}
       PREVIOUS: ${{ needs.prepare.outputs.previous }}
+      UPGRADE_BASE: ${{ needs.prepare.outputs.upgrade_base }}
       PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
       TAGS: ${{ needs.prepare.outputs.tags }}
       REVISION: ${{ needs.prepare.outputs.revision }}
@@ -530,6 +543,10 @@ jobs:
             "org.opencontainers.image.revision=$REVISION"
             "org.opencontainers.image.created=$created"
           )
+          if [ "$PREVIEW" = true ]; then
+            [[ "$UPGRADE_BASE" =~ ^(none|[0-9a-f]{40})$ ]]
+            annotations+=("io.meldgrove.upgrade-base=$UPGRADE_BASE")
+          fi
           if [ -n "$LICENSE" ]; then
             annotations+=("org.opencontainers.image.licenses=$LICENSE")
           fi
@@ -554,10 +571,11 @@ jobs:
           fi
           if [ "$PREVIEW" = true ]; then
             docker buildx imagetools inspect --raw "$IMAGE@$digest" |
-              jq -e --arg revision "$REVISION" --arg version "$VERSION" \
+              jq -e --arg revision "$REVISION" --arg version "$VERSION" --arg base "$UPGRADE_BASE" \
                 --arg amd64 "$(cat "$RUNNER_TEMP/digests/amd64")" --arg arm64 "$(cat "$RUNNER_TEMP/digests/arm64")" '
                 .annotations["org.opencontainers.image.revision"] == $revision and
                 .annotations["org.opencontainers.image.version"] == $version and
+                .annotations["io.meldgrove.upgrade-base"] == $base and
                 ([.manifests[].digest] | sort) == ([$amd64, $arm64] | sort)'
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
