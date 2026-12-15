@@ -3,7 +3,7 @@
 # (workflow_dispatch with bump, candidate and dry_run; pull_request for the
 # image build) and the repository's values. README.md shows such a caller.
 #
-#   prepare  refuses unless started from main, CI passed for the commit, and
+#   prepare  requires main or a merged maintenance branch, passing CI, and
 #            something changed since the last release. Refuses a version that
 #            is too small for a pull request labelled `breaking`. Raises the
 #            latest vX.Y.Z tag by the chosen part, tags the commit, and pushes
@@ -138,12 +138,6 @@ jobs:
       upgrade_base: ${{ steps.version.outputs.upgrade_base }}
       publish: ${{ steps.version.outputs.publish }}
     steps:
-      - name: Require main
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && !inputs.preview
-        run: |
-          echo "::error::Start releases from main, not ${GITHUB_REF_NAME}."
-          exit 1
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # every tag
@@ -282,21 +276,34 @@ jobs:
             exit 0
           fi
 
+          # A maintenance release can omit unreleased features. Only publish
+          # a commit already reviewed on main and descended from stable.
+          ci_filter=""
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            [ "$EVENT" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/release/maintenance ] ||
+              fail "Start releases from main or release/maintenance."
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+              fail "Merge the maintenance commit into main first."
+            git merge-base --is-ancestor origin/stable "$GITHUB_SHA" ||
+              fail "Base the maintenance commit on the current stable release."
+            ci_filter="&branch=release%2Fmaintenance&event=push"
+          fi
+
           # Right after CI ends, the list of runs may not show it as passed
           # yet: ask again for a minute, as for a preview.
           for attempt in 1 2 3 4 5 6; do
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$CI_WORKFLOW/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$CI_WORKFLOW/runs?head_sha=$GITHUB_SHA&status=success$ci_filter" --jq .total_count)
             if [ "$passed" != 0 ] || [ "$attempt" = 6 ]; then break; fi
             sleep 10
           done
-          [ "$passed" != 0 ] || fail "CI has not passed for $GITHUB_SHA. Wait for CI on main to finish, then start the release again."
+          [ "$passed" != 0 ] || fail "CI has not passed for $GITHUB_SHA. Wait for CI on this commit to finish, then start the release again."
 
           # The tags hold the version: the newest release without a suffix,
           # e.g. v1.2.3, raised by the chosen part. The first release starts
           # from 0.0.0, so minor makes it 0.1.0.
           previous=$(git tag --list 'v[0-9]*' --sort=-version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')
           if [ -n "$previous" ]; then
-            [ "$(git rev-parse "$previous^{commit}")" != "$(git rev-parse HEAD)" ] || fail "Nothing to release: main has no changes since $previous."
+            [ "$(git rev-parse "$previous^{commit}")" != "$(git rev-parse HEAD)" ] || fail "Nothing to release: this branch has no changes since $previous."
           fi
           current=${previous#v}
           IFS=. read -r major minor patch <<< "${current:-0.0.0}"
