@@ -48,7 +48,7 @@ defaults:
 jobs:
   compat:
     name: Starts with the compose files of the newest release
-    # Reimbursements' document sandbox needs the Landlock ABI 3 of this kernel.
+    # The Reimbursement document sandbox needs the Landlock ABI 3 of this kernel.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

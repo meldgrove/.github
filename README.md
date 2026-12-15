@@ -16,7 +16,7 @@ A maintainer starts a release in the repository: Actions > Release > Run
 workflow, with patch, minor or major, "Release candidate", and "Dry run". The
 workflow:
 
-1. stops unless it was started from `main`, CI passed for the commit, and
+1. stops unless it was started from `main` or [a maintenance branch](#maintenance-releases), CI passed for the commit, and
    something changed since the last release;
 2. stops when the chosen version is too small for a merged pull request
    labelled `breaking` (see [version numbers](#version-numbers));
@@ -35,6 +35,15 @@ A release candidate publishes only `X.Y.Z-rc.N` and leaves `latest` and
 `stable` alone. A dry run builds and starts both images and shows the version
 and notes, without pushing or publishing. Pull requests that change the image
 build run the same build without publishing.
+
+### Maintenance releases
+
+To release a fix without newer features, branch `release/maintenance`
+from `stable`. Enable push CI for that branch in the app. Include the
+maintenance commit in a reviewed merge to `main` and preserve its history.
+Run the dry run and release from `release/maintenance`. The workflow
+checks that the commit is in `main`, includes the current `stable` and
+passed push CI on the maintenance branch. Normal releases still use `main`.
 
 ### Version numbers
 
